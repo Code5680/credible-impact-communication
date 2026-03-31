@@ -1,0 +1,204 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MembershipRole {
+  ADMIN
+  ESG_MANAGER
+  COMMUNICATIONS_MANAGER
+  REVIEWER
+  LEGAL_COMPLIANCE_REVIEWER
+  EXTERNAL_CONSULTANT
+  READ_ONLY
+}
+
+enum ProjectStatus {
+  DRAFT
+  ACTIVE
+  IN_REVIEW
+  APPROVED
+  ARCHIVED
+}
+
+enum AssetType {
+  PRESS
+  WEBSITE
+  SOCIAL_MEDIA
+  MARKETING
+  REPORT
+}
+
+enum AssetStatus {
+  DRAFT
+  ANALYZING
+  NEEDS_EVIDENCE
+  READY_FOR_REVIEW
+  IN_REVIEW
+  CHANGES_REQUESTED
+  APPROVED
+  REJECTED
+}
+
+enum DocumentProcessingStatus {
+  UPLOADED
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum EvidenceType {
+  CERTIFICATE
+  STUDY
+  AUDIT_DOCUMENT
+  PROJECT_REPORT
+  LCA
+  POLICY
+  OTHER
+}
+
+enum EvidenceVerificationStatus {
+  UNVERIFIED
+  PENDING
+  VERIFIED
+  REJECTED
+  EXPIRED
+}
+
+model User {
+  id            String       @id @default(cuid())
+  email         String       @unique
+  name          String
+  status        String       @default("active")
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  memberships   Membership[]
+  ownedProjects Project[]    @relation("ProjectOwner")
+  createdAssets ContentAsset[] @relation("AssetCreator")
+  assetVersions AssetVersion[] @relation("AssetVersionCreator")
+  documents     Document[]     @relation("DocumentUploader")
+  evidence      Evidence[]     @relation("EvidenceCreator")
+}
+
+model Organization {
+  id          String       @id @default(cuid())
+  name        String
+  slug        String       @unique
+  plan        String       @default("mvp")
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  workspaces  Workspace[]
+  memberships Membership[]
+}
+
+model Workspace {
+  id             String       @id @default(cuid())
+  organizationId String
+  name           String
+  description    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  memberships    Membership[]
+  projects       Project[]
+}
+
+model Membership {
+  id             String          @id @default(cuid())
+  userId         String
+  organizationId String
+  workspaceId    String?
+  role           MembershipRole
+  createdAt      DateTime        @default(now())
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace      Workspace?      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+model Project {
+  id          String        @id @default(cuid())
+  workspaceId String
+  name        String
+  type        String
+  status      ProjectStatus @default(DRAFT)
+  ownerId     String
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  owner       User          @relation("ProjectOwner", fields: [ownerId], references: [id])
+  assets      ContentAsset[]
+  documents   Document[]
+  evidence    Evidence[]
+}
+
+model ContentAsset {
+  id               String      @id @default(cuid())
+  projectId        String
+  title            String
+  assetType        AssetType
+  channel          String
+  status           AssetStatus @default(DRAFT)
+  currentVersionId String?
+  createdById      String
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+  project          Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy        User        @relation("AssetCreator", fields: [createdById], references: [id])
+  versions         AssetVersion[]
+}
+
+model AssetVersion {
+  id             String       @id @default(cuid())
+  contentAssetId String
+  versionNumber  Int
+  rawText        String
+  normalizedText String?
+  changeSummary  String?
+  createdById    String
+  createdAt      DateTime     @default(now())
+  contentAsset   ContentAsset @relation(fields: [contentAssetId], references: [id], onDelete: Cascade)
+  createdBy      User         @relation("AssetVersionCreator", fields: [createdById], references: [id])
+  @@unique([contentAssetId, versionNumber])
+}
+
+model Document {
+  id               String                   @id @default(cuid())
+  projectId        String
+  storageKey       String                   @unique
+  fileName         String
+  mimeType         String
+  fileSize         Int
+  sha256           String                   @unique
+  uploadedById     String
+  processingStatus DocumentProcessingStatus @default(UPLOADED)
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
+  project          Project                  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  uploadedBy       User                     @relation("DocumentUploader", fields: [uploadedById], references: [id])
+  evidence         Evidence[]
+}
+
+model Evidence {
+  id                 String                     @id @default(cuid())
+  projectId          String
+  documentId         String?
+  title              String
+  evidenceType       EvidenceType
+  issuer             String?
+  publicationDate    DateTime?
+  validFrom          DateTime?
+  validTo            DateTime?
+  jurisdiction       String?
+  summary            String?
+  verificationStatus EvidenceVerificationStatus @default(UNVERIFIED)
+  createdById        String
+  createdAt          DateTime                   @default(now())
+  updatedAt          DateTime                   @updatedAt
+  project            Project                    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  document           Document?                  @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  createdBy          User                       @relation("EvidenceCreator", fields: [createdById], references: [id])
+}
